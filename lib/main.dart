@@ -37,6 +37,7 @@ class _MyHomePageState extends State<MyHomePage> {
     return MaterialApp(
       title: 'flutter ar scan app',
       theme: ThemeData(primarySwatch: Colors.green),
+      debugShowCheckedModeBanner: false,
       home: ArScreen(),
     );
   }
