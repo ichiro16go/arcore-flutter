@@ -2,34 +2,9 @@ import 'package:arcore_flutter_plugin/arcore_flutter_plugin.dart';
 import 'package:flutter/material.dart';
 import 'package:vector_math/vector_math_64.dart' as vector64;
 import 'package:logger/logger.dart';
+import 'package:flutter/services.dart';
 
 final log = Logger();
-
-class ResettingScreen extends StatefulWidget {
-  const ResettingScreen({super.key});
-
-  @override
-  State<ResettingScreen> createState() => _ResettingScreenState();
-}
-
-class _ResettingScreenState extends State<ResettingScreen> {
-  @override
-  void initState() {
-    super.initState();
-    // この画面が表示された直後に、新しいARスクリーンに遷移する
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute(builder: (context) => const ArScreen()),
-      );
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    // 遷移が完了するまでの一瞬だけ表示される画面
-    return const Scaffold(body: Center(child: CircularProgressIndicator()));
-  }
-}
 
 class ArScreen extends StatefulWidget {
   const ArScreen({super.key});
@@ -40,6 +15,7 @@ class ArScreen extends StatefulWidget {
 
 class _ArScreenState extends State<ArScreen> {
   ArCoreController? coreController;
+  final Map<String, ArCoreNode> _augmentedImageNodes = {};
 
   @override
   void dispose() {
@@ -51,71 +27,62 @@ class _ArScreenState extends State<ArScreen> {
   void augumentedRealityViewCreated(ArCoreController controller) {
     log.i("AR View Created!");
     coreController = controller;
-    displayCube(coreController!);
-    displayCylinder(coreController!);
-    displayLocalGltfModel(coreController!);
+    // displayCube(coreController!);
+    // displayCylinder(coreController!);
+    // displayLocalGltfModel(coreController!);
+    loadArgumentedImagesDatabase();
+    coreController!.onTrackingImage = _onTrackingImage;
   }
 
-  displayCube(ArCoreController controller) {
-    final materials = ArCoreMaterial(color: Colors.red, metallic: 2);
-    final cube = ArCoreCube(
-      size: vector64.Vector3(0.3, 0.3, 0.3),
-      materials: [materials],
+  void loadArgumentedImagesDatabase() async {
+    final ByteData data = await rootBundle.load('assets/my_cards.imgdb');
+    coreController?.loadAugmentedImagesDatabase(
+      bytes: data.buffer.asUint8List(),
     );
-
-    final node = ArCoreNode(
-      shape: cube,
-      position: vector64.Vector3(-0.5, 0.5, -3.5),
-      rotation: vector64.Vector4(0, 0, 0, 1),
-      name: "cube",
-    );
-
-    coreController!.addArCoreNode(node);
+    log.i("Augmented Images Database loaded.");
   }
 
-  displayCylinder(ArCoreController controller) {
-    final materials = ArCoreMaterial(color: Colors.blue, reflectance: 2);
-    final cylinder = ArCoreCylinder(
-      radius: 0.3,
-      height: 0.5,
-      materials: [materials],
-    );
+  void _onTrackingImage(ArCoreAugmentedImage image) {
+    if (image.trackingMethod != TrackingMethod.FULL_TRACKING) {
+      // 認識が安定していない場合は何もしない
+      log.i("Image '${image.name}' is not fully tracked yet.");
+      return;
+    }
+    if (_augmentedImageNodes.containsKey(image.name)) {
+      log.i("Augmented Image '${image.name}' is already placed.");
+      // もし配置済みなら、何もしない（更新処理を追加することも可能）
+    } else {
+      log.i("Augmented Image '${image.name}' detected.");
 
-    final node = ArCoreNode(
-      shape: cylinder,
-      position: vector64.Vector3(0.0, -0.5, -2.5),
-      name: "cylinder",
-      // rotation: vector64.Vector4(0, 0, 0, 1),
-    );
+      ArCoreNode? newNode;
 
-    coreController!.addArCoreNode(node);
-  }
-
-  void displayLocalGltfModel(ArCoreController controller) {
-    final node = ArCoreReferenceNode(
-      object3DFileName: "shiroko.glb",
-      position: vector64.Vector3(0, 0, -1.5),
-      rotation: vector64.Vector4(0, 0, 0, 1),
-    );
-
-    controller.addArCoreNode(node);
-  }
-
-  void resetArSession() {
-    log.i("Navigating to ResettingScreen to perform a clean reset...");
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute(builder: (context) => const ResettingScreen()),
-    );
+      if (image.name == "学生証.jpg") {
+        log.i("It's my student ID card!");
+        newNode = ArCoreNode(
+          shape: ArCoreSphere(
+            radius: 0.1,
+            materials: [ArCoreMaterial(color: Colors.blue)],
+          ),
+          name: image.name,
+        );
+      }
+      if (newNode != null) {
+        coreController?.addArCoreNodeToAugmentedImage(newNode, image.index);
+        _augmentedImageNodes[image.name] = newNode;
+      }
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      floatingActionButton: FloatingActionButton(
-        onPressed: resetArSession,
-        child: const Icon(Icons.refresh),
+      body: ArCoreView(
+        onArCoreViewCreated: augumentedRealityViewCreated,
+        // enablePlaneRenderer: true,
+        // enableTapRecognizer: true,
+        enablePlaneRenderer: false,
+        enableTapRecognizer: false,
       ),
-      body: ArCoreView(onArCoreViewCreated: augumentedRealityViewCreated),
     );
   }
 }
